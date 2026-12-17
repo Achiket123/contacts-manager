@@ -240,3 +240,107 @@ const List<Contact> sampleContacts = <Contact>[
     syncStatus: SyncStatus.pending,
   ),
 ];
+
+/// In-memory sample contacts store shared across Day 1 Blocs/Cubits.
+///
+/// TODO(developer): Replace with `ContactsRepository` (Drift local DB +
+/// dummyjson.com/users remote sync) in Day 2+.
+class SampleContactsStore {
+  final List<Contact> _contacts = List<Contact>.from(sampleContacts);
+  int _nextLocalId = 1000;
+
+  /// Filters stored contacts by [query] against full name, email, phone, and city.
+  List<Contact> filter(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) {
+      return List<Contact>.unmodifiable(_contacts);
+    }
+    return _contacts.where((c) {
+      return c.fullName.toLowerCase().contains(q) ||
+          c.email.toLowerCase().contains(q) ||
+          c.phone.toLowerCase().contains(q) ||
+          c.city.toLowerCase().contains(q);
+    }).toList(growable: false);
+  }
+
+  /// Looks up a contact by [id] in the in-memory sample store.
+  ///
+  /// TODO(developer): Replace with `repository.getContactById(id)`.
+  Contact? findById(String id) {
+    for (final contact in _contacts) {
+      if (contact.id == id) return contact;
+    }
+    return null;
+  }
+
+  /// Creates or updates a contact and marks it [SyncStatus.pending].
+  ///
+  /// TODO(developer): Replace with `repository.createContact` /
+  /// `repository.updateContact`.
+  Contact saveContact({
+    String? existingId,
+    required String firstName,
+    required String lastName,
+    required String email,
+    required String phone,
+    required String city,
+  }) {
+    final trimmedFirst = firstName.trim();
+    final trimmedLast = lastName.trim();
+    final trimmedEmail = email.trim();
+    final trimmedPhone = phone.trim();
+    final trimmedCity = city.trim();
+
+    late final Contact saved;
+    if (existingId != null) {
+      final index = _contacts.indexWhere((c) => c.id == existingId);
+      final existing = index >= 0 ? _contacts[index] : null;
+      saved = Contact(
+        id: existingId,
+        firstName: trimmedFirst,
+        lastName: trimmedLast,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        imageUrl: existing?.imageUrl,
+        city: trimmedCity,
+        syncStatus: SyncStatus.pending,
+      );
+      if (index >= 0) {
+        _contacts[index] = saved;
+      } else {
+        _contacts.insert(0, saved);
+      }
+    } else {
+      final newId = 'local-${_nextLocalId++}';
+      saved = Contact(
+        id: newId,
+        firstName: trimmedFirst,
+        lastName: trimmedLast,
+        email: trimmedEmail,
+        phone: trimmedPhone,
+        city: trimmedCity,
+        syncStatus: SyncStatus.pending,
+      );
+      _contacts.insert(0, saved);
+    }
+
+    return saved;
+  }
+
+  /// Removes a contact by [id] from the in-memory sample store and returns the
+  /// removed contact (with its previous index) if present, to support rollback.
+  ///
+  /// TODO(developer): Replace with `repository.deleteContact(id)`.
+  (Contact, int)? deleteContact(String id) {
+    final index = _contacts.indexWhere((c) => c.id == id);
+    if (index < 0) return null;
+    final removed = _contacts.removeAt(index);
+    return (removed, index);
+  }
+
+  /// Restores a previously deleted [contact] at [index] on optimistic rollback.
+  void restoreContact(Contact contact, int index) {
+    final clampedIndex = index.clamp(0, _contacts.length);
+    _contacts.insert(clampedIndex, contact);
+  }
+}

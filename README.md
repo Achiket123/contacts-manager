@@ -1,12 +1,12 @@
 # Contacts Manager
 
-An offline-first Contacts Manager Flutter application built with Clean Architecture, Riverpod, and `go_router`.
+An offline-first Contacts Manager Flutter application built with Clean Architecture, `flutter_bloc` (Bloc/Cubit), and `go_router`.
 
 ## Project Status
 
 **Day 1 — Presentation Layer Only**
 
-- Complete UI shell, brutalist black theme, routing (`go_router`), and Riverpod providers wired to **hardcoded sample data**.
+- Complete UI shell, brutalist black theme, routing (`go_router`), and `flutter_bloc` Blocs/Cubits wired to **hardcoded sample data**.
 - **Domain layer** contains the immutable `Contact` entity and the abstract `ContactsRepository` interface.
 - **Data layer** is intentionally stubbed (`lib/features/contacts/data/README.md`) — no networking (`dio`), no local database (`drift`), and no repository implementation yet.
 - All sample data and stub boundaries are marked with `TODO(developer)`.
@@ -17,13 +17,14 @@ An offline-first Contacts Manager Flutter application built with Clean Architect
 
 ## Architecture
 
-Clean Architecture with unidirectional dependencies (`presentation -> domain <- data`):
+Clean Architecture with unidirectional dependencies (`presentation -> domain <- data`). State management uses `flutter_bloc` (Bloc/Cubit) because its explicit event/state flow fits an offline-first sync queue cleanly: mutations become events and sync status becomes state.
 
 ```text
 +-------------------------------------------------------------------+
 |                        PRESENTATION LAYER                         |
 |  Screens (List, Detail, Form) + Widgets                           |
-|  Riverpod Providers / Notifiers + GoRouter                        |
+|  flutter_bloc (ContactsListBloc, ContactDetailCubit,              |
+|                ContactFormCubit) + GoRouter                       |
 +-------------------------------------------------------------------+
                                   |
                                   v
@@ -110,12 +111,15 @@ lib/
         │   └── repositories/
         │       └── contacts_repository.dart
         └── presentation/
-            ├── providers/
-            │   ├── contact_detail_provider.dart
-            │   ├── contact_form_provider.dart
-            │   ├── contacts_list_provider.dart
-            │   ├── sample_contacts.dart
-            │   └── search_query_provider.dart
+            ├── bloc/
+            │   ├── contact_detail_cubit.dart
+            │   ├── contact_detail_state.dart
+            │   ├── contact_form_cubit.dart
+            │   ├── contact_form_state.dart
+            │   ├── contacts_list_bloc.dart
+            │   ├── contacts_list_event.dart
+            │   ├── contacts_list_state.dart
+            │   └── sample_contacts.dart
             ├── screens/
             │   ├── contact_detail_screen.dart
             │   ├── contact_form_screen.dart
@@ -137,7 +141,7 @@ lib/
 2. **Repository & Offline-First Sync Queue:**
    - Implement `ContactsRepository` combining local DB streams with background remote sync.
    - Pending-sync queue tracking create/update/delete operations with exponential backoff retries and per-row `SyncStatus` (`synced`, `pending`, `failed`).
-3. **Domain Use-Cases (Optional) & Provider Wiring:**
-   - Replace `TODO(developer)` sample-data providers with `ContactsRepository` calls/streams.
+3. **Domain Use-Cases (Optional) & Bloc/Cubit Wiring:**
+   - Replace `TODO(developer)` sample-data store usage in `ContactsListBloc`, `ContactDetailCubit`, and `ContactFormCubit` with `ContactsRepository` calls/streams via `RepositoryProvider`.
 4. **Tests:**
-   - Unit tests for repository, sync queue backoff, and notifiers; widget tests for list, detail, and form screens.
+   - Unit tests for repository, sync queue backoff, and Blocs/Cubits (`bloc_test`); widget tests for list, detail, and form screens.

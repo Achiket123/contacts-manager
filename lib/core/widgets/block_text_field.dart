@@ -13,6 +13,7 @@ class BlockTextField extends StatelessWidget {
     this.textInputAction,
     this.textCapitalization = TextCapitalization.none,
     this.validator,
+    this.errorText,
     this.onChanged,
     this.onFieldSubmitted,
     this.prefixIcon,
@@ -30,6 +31,7 @@ class BlockTextField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final TextCapitalization textCapitalization;
   final String? Function(String?)? validator;
+  final String? errorText;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
   final Widget? prefixIcon;
@@ -56,6 +58,7 @@ class BlockTextField extends StatelessWidget {
       cursorColor: AppColors.accent,
       decoration: InputDecoration(
         hintText: hintText,
+        errorText: errorText,
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
       ),

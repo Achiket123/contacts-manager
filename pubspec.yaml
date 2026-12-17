@@ -9,9 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_riverpod: ^2.5.0
-  go_router: ^14.0.0
+  flutter_bloc: ^8.1.6
   equatable: ^2.0.5
+  go_router: ^14.0.0
 
   # TODO(developer): Add data-layer dependencies when implementing Day 2+:
   # dio: ^5.4.0                 # Remote HTTP client for dummyjson.com/users

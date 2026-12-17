@@ -4,15 +4,16 @@ import 'package:contacts_manager/core/widgets/block_button.dart';
 import 'package:contacts_manager/core/widgets/state_views.dart';
 import 'package:contacts_manager/core/widgets/sync_badge.dart';
 import 'package:contacts_manager/features/contacts/domain/entities/contact.dart';
-import 'package:contacts_manager/features/contacts/presentation/providers/contact_detail_provider.dart';
-import 'package:contacts_manager/features/contacts/presentation/providers/contacts_list_provider.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/contact_detail_cubit.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/contacts_list_bloc.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/sample_contacts.dart';
 import 'package:contacts_manager/features/contacts/presentation/widgets/delete_confirmation_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 /// Displays full contact fields, sync state, edit navigation, and delete flow.
-class ContactDetailScreen extends ConsumerWidget {
+class ContactDetailScreen extends StatelessWidget {
   const ContactDetailScreen({
     super.key,
     required this.contactId,
@@ -21,56 +22,106 @@ class ContactDetailScreen extends ConsumerWidget {
   final String contactId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final contact = ref.watch(contactDetailProvider(contactId));
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('CONTACT // DETAIL'),
-      ),
-      body: contact == null
-          ? BlockEmptyView(
-              tag: 'NOT FOUND',
-              title: 'Contact Not Found',
-              subtitle:
-                  'Record #$contactId could not be located in the local directory.',
-              actionLabel: 'BACK TO CONTACTS',
-              onAction: () => context.go('/'),
-            )
-          : _ContactDetailBody(contact: contact),
+  Widget build(BuildContext context) {
+    return BlocProvider<ContactDetailCubit>(
+      create: (context) => ContactDetailCubit(
+        store: context.read<SampleContactsStore>(),
+        contactsListBloc: context.read<ContactsListBloc>(),
+      )..loadContact(contactId),
+      child: _ContactDetailView(contactId: contactId),
     );
   }
 }
 
-class _ContactDetailBody extends ConsumerWidget {
+class _ContactDetailView extends StatelessWidget {
+  const _ContactDetailView({required this.contactId});
+
+  final String contactId;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<ContactDetailCubit, ContactDetailState>(
+      listener: (context, state) {
+        if (state is ContactDetailDeleted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'DELETED: ${state.deletedContact.fullName.toUpperCase()}',
+              ),
+            ),
+          );
+
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/');
+          }
+        } else if (state is ContactDetailError) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(state.message)),
+          );
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('CONTACT // DETAIL'),
+        ),
+        body: BlocBuilder<ContactDetailCubit, ContactDetailState>(
+          builder: (context, state) {
+            return switch (state) {
+              ContactDetailInitial() ||
+              ContactDetailLoading() =>
+                const BlockLoadingView(message: 'LOADING CONTACT...'),
+              ContactDetailNotFound(:final contactId) => BlockEmptyView(
+                  tag: 'NOT FOUND',
+                  title: 'Contact Not Found',
+                  subtitle:
+                      'Record #$contactId could not be located in the local directory.',
+                  actionLabel: 'BACK TO CONTACTS',
+                  onAction: () => context.go('/'),
+                ),
+              ContactDetailError(:final message) => BlockErrorView(
+                  title: 'Could Not Load Contact',
+                  message: message,
+                  onRetry: () => context
+                      .read<ContactDetailCubit>()
+                      .loadContact(contactId),
+                ),
+              ContactDetailLoaded(:final contact) =>
+                _ContactDetailBody(contact: contact),
+              ContactDetailDeleted() => const SizedBox.shrink(),
+            };
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ContactDetailBody extends StatelessWidget {
   const _ContactDetailBody({required this.contact});
 
   final Contact contact;
 
-  Future<void> _handleDelete(BuildContext context, WidgetRef ref) async {
+  Future<void> _handleDelete(BuildContext context) async {
     final confirmed = await showDeleteConfirmationDialog(
       context,
       contact: contact,
     );
     if (confirmed != true || !context.mounted) return;
 
-    ref.read(contactsListProvider.notifier).deleteContact(contact.id);
+    await context.read<ContactDetailCubit>().deleteContact();
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('DELETED: ${contact.fullName.toUpperCase()}'),
-      ),
-    );
-
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/');
+  Future<void> _handleEdit(BuildContext context) async {
+    await context.push('/contact/${contact.id}/edit');
+    if (context.mounted) {
+      context.read<ContactDetailCubit>().loadContact(contact.id);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -89,14 +140,14 @@ class _ContactDetailBody extends ConsumerWidget {
               label: 'EDIT CONTACT',
               icon: Icons.edit_outlined,
               variant: BlockButtonVariant.primary,
-              onPressed: () => context.push('/contact/${contact.id}/edit'),
+              onPressed: () => _handleEdit(context),
             ),
             const SizedBox(height: 12),
             BlockButton(
               label: 'DELETE CONTACT',
               icon: Icons.delete_outline,
               variant: BlockButtonVariant.danger,
-              onPressed: () => _handleDelete(context, ref),
+              onPressed: () => _handleDelete(context),
             ),
           ],
         ),

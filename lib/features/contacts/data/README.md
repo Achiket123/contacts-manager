@@ -12,4 +12,4 @@ Planned structure:
 - `repositories/`
   - `contacts_repository_impl.dart` — Implements `ContactsRepository`, coordinates local cache, remote fetch, and sync queue with backoff.
 
-> TODO(developer): Wire `ContactsRepositoryImpl` into a Riverpod provider and replace the sample-data notifiers in `features/contacts/presentation/providers/`.
+> TODO(developer): Wire `ContactsRepositoryImpl` via `RepositoryProvider<ContactsRepository>` in `app.dart` and replace `SampleContactsStore` in `features/contacts/presentation/bloc/`.

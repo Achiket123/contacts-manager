@@ -3,15 +3,16 @@ import 'package:contacts_manager/core/theme/app_text_styles.dart';
 import 'package:contacts_manager/core/widgets/block_button.dart';
 import 'package:contacts_manager/core/widgets/block_text_field.dart';
 import 'package:contacts_manager/core/widgets/state_views.dart';
-import 'package:contacts_manager/features/contacts/presentation/providers/contact_detail_provider.dart';
-import 'package:contacts_manager/features/contacts/presentation/providers/contact_form_provider.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/contact_form_cubit.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/contacts_list_bloc.dart';
+import 'package:contacts_manager/features/contacts/presentation/bloc/sample_contacts.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 /// Create and Edit screen for a contact record with inline validation and
 /// double-tap submission protection.
-class ContactFormScreen extends ConsumerStatefulWidget {
+class ContactFormScreen extends StatelessWidget {
   const ContactFormScreen({
     super.key,
     this.contactId,
@@ -19,35 +20,40 @@ class ContactFormScreen extends ConsumerStatefulWidget {
 
   final String? contactId;
 
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider<ContactFormCubit>(
+      create: (context) => ContactFormCubit(
+        store: context.read<SampleContactsStore>(),
+        contactsListBloc: context.read<ContactsListBloc>(),
+      )..initialize(contactId: contactId),
+      child: _ContactFormView(contactId: contactId),
+    );
+  }
+}
+
+class _ContactFormView extends StatefulWidget {
+  const _ContactFormView({this.contactId});
+
+  final String? contactId;
+
   bool get isEditMode => contactId != null;
 
   @override
-  ConsumerState<ContactFormScreen> createState() => _ContactFormScreenState();
+  State<_ContactFormView> createState() => _ContactFormViewState();
 }
 
-class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
-  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-  static final RegExp _phoneAllowedChars = RegExp(r'^[+\d\s\-()]+$');
-
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-
+class _ContactFormViewState extends State<_ContactFormView> {
   late final TextEditingController _firstNameController;
   late final TextEditingController _lastNameController;
   late final TextEditingController _emailController;
   late final TextEditingController _phoneController;
   late final TextEditingController _cityController;
 
-  AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
-  bool _contactMissing = false;
-
   @override
   void initState() {
     super.initState();
-    final existing = widget.isEditMode
-        ? ref.read(contactDetailProvider(widget.contactId!))
-        : null;
-
-    _contactMissing = widget.isEditMode && existing == null;
+    final existing = context.read<ContactFormCubit>().state.initialContact;
     _firstNameController =
         TextEditingController(text: existing?.firstName ?? '');
     _lastNameController =
@@ -67,83 +73,23 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
     super.dispose();
   }
 
-  String? _validateRequiredName(String? value, String fieldLabel) {
-    if (value == null || value.trim().isEmpty) {
-      return '$fieldLabel is required';
-    }
-    return null;
-  }
-
-  String? _validateEmail(String? value) {
-    final trimmed = value?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return 'Email is required';
-    }
-    if (!_emailRegex.hasMatch(trimmed)) {
-      return 'Enter a valid email address';
-    }
-    return null;
-  }
-
-  String? _validatePhone(String? value) {
-    final trimmed = value?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return 'Phone number is required';
-    }
-    if (!_phoneAllowedChars.hasMatch(trimmed)) {
-      return 'Phone contains invalid characters';
-    }
-    final digitsOnly = trimmed.replaceAll(RegExp(r'\D'), '');
-    if (digitsOnly.length < 7) {
-      return 'Enter at least 7 digits';
-    }
-    return null;
+  void _onFieldChanged() {
+    context.read<ContactFormCubit>().validateFields(
+          firstName: _firstNameController.text,
+          lastName: _lastNameController.text,
+          email: _emailController.text,
+          phone: _phoneController.text,
+        );
   }
 
   Future<void> _onSave() async {
-    if (ref.read(contactFormProvider).isSubmitting) {
-      return;
-    }
-
-    if (_autovalidateMode == AutovalidateMode.disabled) {
-      setState(() {
-        _autovalidateMode = AutovalidateMode.onUserInteraction;
-      });
-    }
-
-    final isValid = _formKey.currentState?.validate() ?? false;
-    if (!isValid) {
-      return;
-    }
-
-    final saved = await ref.read(contactFormProvider.notifier).submit(
-          existingId: widget.contactId,
+    await context.read<ContactFormCubit>().submit(
           firstName: _firstNameController.text,
           lastName: _lastNameController.text,
           email: _emailController.text,
           phone: _phoneController.text,
           city: _cityController.text,
         );
-
-    if (saved == null || !mounted) {
-      return;
-    }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.isEditMode
-              ? 'UPDATED: ${saved.fullName.toUpperCase()} (PENDING SYNC)'
-              : 'CREATED: ${saved.fullName.toUpperCase()} (PENDING SYNC)',
-        ),
-      ),
-    );
-
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/contact/${saved.id}');
-    }
   }
 
   void _onCancel() {
@@ -156,29 +102,52 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final formState = ref.watch(contactFormProvider);
+    return BlocConsumer<ContactFormCubit, ContactFormState>(
+      listenWhen: (previous, current) => current is ContactFormSuccess,
+      listener: (context, state) {
+        if (state is ContactFormSuccess) {
+          final saved = state.savedContact;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                widget.isEditMode
+                    ? 'UPDATED: ${saved.fullName.toUpperCase()} (PENDING SYNC)'
+                    : 'CREATED: ${saved.fullName.toUpperCase()} (PENDING SYNC)',
+              ),
+            ),
+          );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.isEditMode ? 'CONTACT // EDIT' : 'CONTACT // NEW',
-        ),
-      ),
-      body: _contactMissing
-          ? BlockEmptyView(
-              tag: 'NOT FOUND',
-              title: 'Contact Not Found',
-              subtitle:
-                  'Cannot edit record #${widget.contactId} because it no longer exists.',
-              actionLabel: 'BACK TO CONTACTS',
-              onAction: () => context.go('/'),
-            )
-          : SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Form(
-                  key: _formKey,
-                  autovalidateMode: _autovalidateMode,
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/contact/${saved.id}');
+          }
+        }
+      },
+      builder: (context, formState) {
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              widget.isEditMode ? 'CONTACT // EDIT' : 'CONTACT // NEW',
+            ),
+          ),
+          body: switch (formState) {
+            ContactFormInitial() =>
+              const BlockLoadingView(message: 'LOADING CONTACT...'),
+            ContactFormNotFound(:final contactId) => BlockEmptyView(
+                tag: 'NOT FOUND',
+                title: 'Contact Not Found',
+                subtitle:
+                    'Cannot edit record #$contactId because it no longer exists.',
+                actionLabel: 'BACK TO CONTACTS',
+                onAction: () => context.go('/'),
+              ),
+            ContactFormReady() ||
+            ContactFormSuccess() ||
+            ContactFormFailure() =>
+              SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -201,7 +170,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
                           ),
                         ),
                       ),
-                      if (formState.errorMessage != null) ...[
+                      if (formState is ContactFormFailure) ...[
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -214,7 +183,7 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
                             borderRadius: BorderRadius.zero,
                           ),
                           child: Text(
-                            formState.errorMessage!,
+                            formState.errorMessage,
                             style: AppTextStyles.bodySecondary.copyWith(
                               color: AppColors.failed,
                             ),
@@ -226,56 +195,58 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
                         controller: _firstNameController,
                         label: 'FIRST NAME *',
                         hintText: 'e.g. Ada',
-                        enabled: !formState.isSubmitting,
+                        enabled: !formState.isSaving,
                         textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.next,
                         autofillHints: const <String>[AutofillHints.givenName],
-                        validator: (value) =>
-                            _validateRequiredName(value, 'First name'),
+                        errorText: formState.validation.firstNameError,
+                        onChanged: (_) => _onFieldChanged(),
                       ),
                       const SizedBox(height: 14),
                       BlockTextField(
                         controller: _lastNameController,
                         label: 'LAST NAME *',
                         hintText: 'e.g. Lovelace',
-                        enabled: !formState.isSubmitting,
+                        enabled: !formState.isSaving,
                         textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.next,
                         autofillHints: const <String>[AutofillHints.familyName],
-                        validator: (value) =>
-                            _validateRequiredName(value, 'Last name'),
+                        errorText: formState.validation.lastNameError,
+                        onChanged: (_) => _onFieldChanged(),
                       ),
                       const SizedBox(height: 14),
                       BlockTextField(
                         controller: _emailController,
                         label: 'EMAIL *',
                         hintText: 'ada@example.com',
-                        enabled: !formState.isSubmitting,
+                        enabled: !formState.isSaving,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         autofillHints: const <String>[AutofillHints.email],
-                        validator: _validateEmail,
+                        errorText: formState.validation.emailError,
+                        onChanged: (_) => _onFieldChanged(),
                       ),
                       const SizedBox(height: 14),
                       BlockTextField(
                         controller: _phoneController,
                         label: 'PHONE *',
                         hintText: '+1 415-555-0199',
-                        enabled: !formState.isSubmitting,
+                        enabled: !formState.isSaving,
                         keyboardType: TextInputType.phone,
                         textInputAction: TextInputAction.next,
                         autofillHints: const <String>[
                           AutofillHints.telephoneNumber,
                         ],
                         style: AppTextStyles.monoBody,
-                        validator: _validatePhone,
+                        errorText: formState.validation.phoneError,
+                        onChanged: (_) => _onFieldChanged(),
                       ),
                       const SizedBox(height: 14),
                       BlockTextField(
                         controller: _cityController,
                         label: 'CITY',
                         hintText: 'Optional (e.g. London)',
-                        enabled: !formState.isSubmitting,
+                        enabled: !formState.isSaving,
                         textCapitalization: TextCapitalization.words,
                         textInputAction: TextInputAction.done,
                         autofillHints: const <String>[
@@ -288,20 +259,22 @@ class _ContactFormScreenState extends ConsumerState<ContactFormScreen> {
                         label:
                             widget.isEditMode ? 'SAVE CHANGES' : 'CREATE CONTACT',
                         variant: BlockButtonVariant.primary,
-                        isLoading: formState.isSubmitting,
-                        onPressed: formState.isSubmitting ? null : _onSave,
+                        isLoading: formState.isSaving,
+                        onPressed: formState.isSaving ? null : _onSave,
                       ),
                       const SizedBox(height: 12),
                       BlockButton(
                         label: 'CANCEL',
                         variant: BlockButtonVariant.secondary,
-                        onPressed: formState.isSubmitting ? null : _onCancel,
+                        onPressed: formState.isSaving ? null : _onCancel,
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
+          },
+        ),
+      ),
     );
   }
 }

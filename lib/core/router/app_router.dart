@@ -3,7 +3,6 @@ import 'package:contacts_manager/features/contacts/presentation/screens/contact_
 import 'package:contacts_manager/features/contacts/presentation/screens/contact_form_screen.dart';
 import 'package:contacts_manager/features/contacts/presentation/screens/contacts_list_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// Route names for declarative navigation.
@@ -15,8 +14,8 @@ abstract final class AppRoutes {
 }
 
 /// Application router configuration using `go_router`.
-final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+abstract final class AppRouter {
+  static final GoRouter router = GoRouter(
     initialLocation: '/',
     routes: <RouteBase>[
       GoRoute(
@@ -57,4 +56,4 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ),
   );
-});
+}
